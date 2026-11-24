@@ -1,0 +1,82 @@
+
+public void Main()
+{
+    bool fireAgain = false;
+
+    try
+    {
+        string zipPath =
+            Dts.Variables["User::ZipFilePath"].Value.ToString();
+
+        string destinationRoot =
+            Dts.Variables["User::DestinationRoot"].Value.ToString();
+
+        System.IO.FileInfo file =
+            new System.IO.FileInfo(zipPath);
+
+        if (!file.Exists)
+            throw new System.IO.FileNotFoundException(
+                "ZIP file not found", zipPath);
+
+        // Keep original file metadata for logging
+        DateTime modifiedDate = file.LastWriteTime;
+
+        // Always use CURRENT processing month
+        DateTime today = DateTime.Now;
+
+        string monthFolder = today.ToString("yyyyMM");
+
+        string monthPath =
+            System.IO.Path.Combine(
+                destinationRoot, monthFolder);
+
+        System.IO.Directory.CreateDirectory(monthPath);
+
+        // One separate folder for each ZIP
+        string zipFolderName =
+            System.IO.Path.GetFileNameWithoutExtension(
+                file.Name);
+
+        string destinationPath =
+            System.IO.Path.Combine(
+                monthPath, zipFolderName);
+
+        // Populate SSIS variables
+        Dts.Variables["User::ZipFileName"].Value =
+            file.Name;
+
+        Dts.Variables["User::ModifiedDate"].Value =
+            modifiedDate;
+
+        Dts.Variables["User::FileSize"].Value =
+            file.Length;
+
+        Dts.Variables["User::ProcessingID"].Value =
+            System.Guid.NewGuid().ToString();
+
+        Dts.Variables["User::MonthFolder"].Value =
+            monthFolder;
+
+        Dts.Variables["User::DestinationPath"].Value =
+            destinationPath;
+
+        Dts.Events.FireInformation(
+            0, "ZIP Extraction",
+            "ZIP identified: " + file.Name +
+            " | Modified Date: " + modifiedDate +
+            " | Processing Month: " + monthFolder +
+            " | Destination: " + destinationPath,
+            "", 0, ref fireAgain);
+
+        Dts.TaskResult = (int)ScriptResults.Success;
+    }
+    catch (Exception ex)
+    {
+        Dts.Events.FireError(
+            0, "ZIP Extraction",
+            ex.ToString(), "", 0);
+
+        Dts.TaskResult = (int)ScriptResults.Failure;
+    }
+}
+
