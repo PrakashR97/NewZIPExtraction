@@ -2,6 +2,200 @@
 public void Main()
 {
     bool fireAgain = false;
+    string tempPath = "";
+    bool ownsTempFolder = false;
+
+    try
+    {
+        // 1. Read SSIS variables
+        string zipPath =
+            Dts.Variables["User::ZipFilePath"]
+               .Value.ToString();
+
+        string destinationRoot =
+            Dts.Variables["User::DestinationRoot"]
+               .Value.ToString();
+
+        string processingID =
+            Dts.Variables["User::ProcessingID"]
+               .Value.ToString();
+
+        // 2. Validate ZIP file
+        if (!System.IO.File.Exists(zipPath))
+        {
+            throw new System.IO.FileNotFoundException(
+                "ZIP file not found: " + zipPath);
+        }
+
+        // 3. Validate existing extraction root
+        if (!System.IO.Directory.Exists(destinationRoot))
+        {
+            throw new System.IO.DirectoryNotFoundException(
+                "Extract folder not found: " +
+                destinationRoot);
+        }
+
+        // 4. Validate Processing ID
+        System.Guid parsedID;
+
+        if (!System.Guid.TryParse(
+            processingID, out parsedID))
+        {
+            throw new System.Exception(
+                "Invalid ProcessingID: " + processingID);
+        }
+
+        // 5. Get ZIP folder name
+        string folderName =
+            System.IO.Path.GetFileNameWithoutExtension(
+                zipPath);
+
+        // 6. Prepare destination path
+        // No month folder creation
+        string destinationPath =
+            System.IO.Path.Combine(
+                destinationRoot,
+                folderName);
+
+        // 7. Check existing extraction folder
+        if (System.IO.Directory.Exists(destinationPath))
+        {
+            throw new System.IO.IOException(
+                "Extraction folder already exists: " +
+                destinationPath);
+        }
+
+        // 8. Prepare temporary extraction folder
+        tempPath =
+            destinationPath + "_TEMP_" + processingID;
+
+        if (System.IO.Directory.Exists(tempPath))
+        {
+            throw new System.IO.IOException(
+                "Temporary folder already exists: " +
+                tempPath);
+        }
+
+        System.IO.Directory.CreateDirectory(tempPath);
+        ownsTempFolder = true;
+
+        // 9. Extract ZIP into temporary folder
+        System.IO.Compression.ZipFile.ExtractToDirectory(
+            zipPath,
+            tempPath);
+
+        // 10. Move temporary folder to final destination
+        int maxRetries = 3;
+
+        for (int attempt = 1;
+             attempt <= maxRetries;
+             attempt++)
+        {
+            try
+            {
+                System.IO.Directory.Move(
+                    tempPath,
+                    destinationPath);
+
+                ownsTempFolder = false;
+
+                break;
+            }
+            catch (System.IO.IOException)
+            {
+                if (attempt == maxRetries ||
+                    System.IO.Directory.Exists(destinationPath))
+                {
+                    throw;
+                }
+
+                Dts.Events.FireWarning(
+                    0,
+                    "ZIP Extraction Retry",
+                    "Move failed. Retry attempt: " +
+                    attempt,
+                    "",
+                    0);
+
+                System.Threading.Thread.Sleep(2000);
+            }
+            catch (System.UnauthorizedAccessException)
+            {
+                if (attempt == maxRetries ||
+                    System.IO.Directory.Exists(destinationPath))
+                {
+                    throw;
+                }
+
+                Dts.Events.FireWarning(
+                    0,
+                    "ZIP Extraction Retry",
+                    "Access denied. Retry attempt: " +
+                    attempt,
+                    "",
+                    0);
+
+                System.Threading.Thread.Sleep(2000);
+            }
+        }
+
+        // 11. Log extraction success
+        Dts.Events.FireInformation(
+            0,
+            "ZIP Extraction",
+            "Successfully extracted: " + zipPath +
+            " | Destination: " + destinationPath +
+            " | ProcessingID: " + processingID,
+            "",
+            0,
+            ref fireAgain);
+
+        Dts.TaskResult =
+            (int)ScriptResults.Success;
+    }
+    catch (System.Exception ex)
+    {
+        // 12. Clean up incomplete temporary folder
+        try
+        {
+            if (ownsTempFolder &&
+                !string.IsNullOrEmpty(tempPath) &&
+                System.IO.Directory.Exists(tempPath))
+            {
+                System.IO.Directory.Delete(
+                    tempPath,
+                    true);
+            }
+        }
+        catch (System.Exception cleanupEx)
+        {
+            Dts.Events.FireWarning(
+                0,
+                "ZIP Extraction Cleanup",
+                cleanupEx.ToString(),
+                "",
+                0);
+        }
+
+        // 13. Log extraction failure
+        Dts.Events.FireError(
+            0,
+            "ZIP Extraction",
+            ex.ToString(),
+            "",
+            0);
+
+        Dts.TaskResult =
+            (int)ScriptResults.Failure;
+    }
+}
+
+
+
+
+public void Main()
+{
+    bool fireAgain = false;
 
     try
     {
