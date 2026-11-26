@@ -6,6 +6,105 @@ public void Main()
     try
     {
         string zipPath =
+            Dts.Variables["User::ZipFilePath"]
+               .Value.ToString();
+
+        string destinationRoot =
+            Dts.Variables["User::DestinationRoot"]
+               .Value.ToString();
+
+        // Validate ZIP file
+        System.IO.FileInfo file =
+            new System.IO.FileInfo(zipPath);
+
+        if (!file.Exists)
+        {
+            throw new System.IO.FileNotFoundException(
+                "ZIP file not found", zipPath);
+        }
+
+        // Validate existing extraction folder
+        if (!System.IO.Directory.Exists(destinationRoot))
+        {
+            throw new System.IO.DirectoryNotFoundException(
+                "Extraction folder not found: " +
+                destinationRoot);
+        }
+
+        // Keep original file metadata
+        DateTime modifiedDate = file.LastWriteTime;
+
+        // Processing month for logging only
+        string monthFolder =
+            DateTime.Now.ToString("yyyyMM");
+
+        // Get ZIP folder name
+        string zipFolderName =
+            System.IO.Path.GetFileNameWithoutExtension(
+                file.Name);
+
+        // Direct extraction path without month folder
+        string destinationPath =
+            System.IO.Path.Combine(
+                destinationRoot,
+                zipFolderName);
+
+        // Populate SSIS variables
+        Dts.Variables["User::ZipFileName"].Value =
+            file.Name;
+
+        Dts.Variables["User::ModifiedDate"].Value =
+            modifiedDate;
+
+        Dts.Variables["User::FileSize"].Value =
+            file.Length;
+
+        Dts.Variables["User::ProcessingID"].Value =
+            System.Guid.NewGuid().ToString();
+
+        Dts.Variables["User::MonthFolder"].Value =
+            monthFolder;
+
+        Dts.Variables["User::DestinationPath"].Value =
+            destinationPath;
+
+        // Log information
+        Dts.Events.FireInformation(
+            0,
+            "ZIP Extraction",
+            "ZIP identified: " + file.Name +
+            " | Modified Date: " + modifiedDate +
+            " | Destination: " + destinationPath,
+            "",
+            0,
+            ref fireAgain);
+
+        Dts.TaskResult =
+            (int)ScriptResults.Success;
+    }
+    catch (Exception ex)
+    {
+        Dts.Events.FireError(
+            0,
+            "ZIP Extraction",
+            ex.ToString(),
+            "",
+            0);
+
+        Dts.TaskResult =
+            (int)ScriptResults.Failure;
+    }
+}
+
+
+
+public void Main()
+{
+    bool fireAgain = false;
+
+    try
+    {
+        string zipPath =
             Dts.Variables["User::ZipFilePath"].Value.ToString();
 
         string destinationRoot =
